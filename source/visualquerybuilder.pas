@@ -22,6 +22,51 @@ const
 type
   TVQBBlockKind = (vbkSelect, vbkFrom, vbkJoin, vbkWhere, vbkGroupBy, vbkOrderBy, vbkLimit);
 
+  // Categories of the palette, laid out like the Scratch category bar.
+  // vqcTables shows the tables and their columns, every other category shows
+  // ready-made block templates which can be dragged onto the workspace.
+  TVQBCategory = (vqcTables, vqcConditions, vqcJoin, vqcSort, vqcGroup, vqcMath, vqcLimit);
+
+  // A draggable palette entry (a block template)
+  TVQBTemplateDef = class
+  public
+    Category: TVQBCategory;
+    Caption, Operator, Aggregate, Direction, JoinType: String;
+    LimitValue: Int64;
+  end;
+
+  // A rounded Scratch-like block. Paints its own coloured header band, so no
+  // extra child window is needed for the block title.
+  TVQBCard = class(TPanel)
+  private
+    FTitle: String;
+    FAccent: TColor;
+    procedure SetTitle(const Value: String);
+    procedure SetAccent(Value: TColor);
+  protected
+    procedure Paint; override;
+  public
+    constructor Create(AOwner: TComponent; const ATitle: String; AAccent: TColor); reintroduce;
+    property Title: String read FTitle write SetTitle;
+    property Accent: TColor read FAccent write SetAccent;
+  end;
+
+  // A coloured button of the category bar on the left side
+  TVQBCategoryButton = class(TPanel)
+  private
+    FCategory: TVQBCategory;
+    FAccent: TColor;
+    FSelected: Boolean;
+    procedure SetSelected(const Value: Boolean);
+  protected
+    procedure Paint; override;
+  public
+    constructor Create(AOwner: TComponent; ACategory: TVQBCategory;
+      const ACaption: String; AAccent: TColor); reintroduce;
+    property Category: TVQBCategory read FCategory;
+    property Selected: Boolean read FSelected write SetSelected;
+  end;
+
   // A table (or view) which is part of the query
   TVQBTable = class
   public
@@ -75,8 +120,12 @@ type
     comboDatabase: TComboBox;
     btnClear: TButton;
     btnCopySQL: TButton;
+    btnSendToEditor: TButton;
     btnRun: TButton;
+    pnlCategories: TPanel;
     pnlLeft: TPanel;
+    lblTemplates: TLabel;
+    lbTemplates: TListBox;
     lblTables: TLabel;
     lblColumns: TLabel;
     editSearch: TEdit;
@@ -99,6 +148,8 @@ type
     procedure lbTablesClick(Sender: TObject);
     procedure lbTablesDblClick(Sender: TObject);
     procedure lbColumnsDblClick(Sender: TObject);
+    procedure lbTemplatesDblClick(Sender: TObject);
+    procedure btnSendToEditorClick(Sender: TObject);
     procedure ListBoxMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure pnlBlocksResize(Sender: TObject);
@@ -123,6 +174,21 @@ type
     FUpdating: Boolean;
     FLastBlockWidth: Integer;
     FSelectedColumnTable: TDBObject;
+    FCategoryButtons: TObjectList<TVQBCategoryButton>;
+    FTemplateDefs: TObjectList<TVQBTemplateDef>;
+    FCurrentCategory: TVQBCategory;
+    // Palette / categories
+    procedure BuildCategoryBar;
+    procedure ShowCategory(Cat: TVQBCategory);
+    procedure CategoryButtonClick(Sender: TObject);
+    procedure UpdateCategoryButtons;
+    procedure FillTemplates(Cat: TVQBCategory);
+    procedure AddTemplateDef(Cat: TVQBCategory; const ACaption: String;
+      const AOperator: String; const AAggregate: String; const ADirection: String;
+      ALimitValue: Int64; const AJoinType: String);
+    procedure ApplyTemplate(Def: TVQBTemplateDef);
+    procedure HandleTemplateDrop;
+    function FirstQueryTable: TDBObject;
     // Data access helpers
     procedure PopulateDatabases;
     procedure RefreshTables;
@@ -183,6 +249,8 @@ type
     procedure btnRemoveConditionClick(Sender: TObject);
     procedure btnRemoveGroupClick(Sender: TObject);
     procedure btnRemoveSortClick(Sender: TObject);
+    procedure btnSortUpClick(Sender: TObject);
+    procedure btnSortDownClick(Sender: TObject);
     procedure FieldComboChange(Sender: TObject);
     procedure FieldEditChange(Sender: TObject);
     procedure ConditionComboChange(Sender: TObject);
@@ -211,19 +279,186 @@ uses
   main, apphelpers;
 
 
+const
+  VQB_BG = $00F0F0F0;      // workspace background
+  VQB_SHADOW = $00DCDCDC;  // card drop shadow
+  VQB_BORDER = $00CFCFCF;  // card outline
+  VQB_HEADER = 30;         // height of a card header band
+
+
 function BlockColor(Kind: TVQBBlockKind): TColor;
 begin
   case Kind of
-    vbkSelect:  Result := RGB(46, 139, 87);
-    vbkFrom:    Result := RGB(52, 101, 164);
-    vbkJoin:    Result := RGB(125, 80, 160);
-    vbkWhere:   Result := RGB(196, 106, 40);
-    vbkGroupBy: Result := RGB(32, 128, 148);
-    vbkOrderBy: Result := RGB(120, 120, 60);
-    vbkLimit:   Result := RGB(100, 100, 100);
+    vbkSelect:  Result := RGB(255, 102, 128);
+    vbkFrom:    Result := RGB(76, 151, 255);
+    vbkJoin:    Result := RGB(153, 102, 255);
+    vbkWhere:   Result := RGB(255, 171, 25);
+    vbkGroupBy: Result := RGB(89, 192, 89);
+    vbkOrderBy: Result := RGB(207, 99, 207);
+    vbkLimit:   Result := RGB(15, 189, 140);
   else
     Result := clGray;
   end;
+end;
+
+
+function CategoryColor(Cat: TVQBCategory): TColor;
+begin
+  case Cat of
+    vqcTables:     Result := RGB(76, 151, 255);
+    vqcConditions: Result := RGB(255, 171, 25);
+    vqcJoin:       Result := RGB(153, 102, 255);
+    vqcSort:       Result := RGB(207, 99, 207);
+    vqcGroup:      Result := RGB(89, 192, 89);
+    vqcMath:       Result := RGB(255, 102, 128);
+    vqcLimit:      Result := RGB(15, 189, 140);
+  else
+    Result := clGray;
+  end;
+end;
+
+
+function CategoryCaption(Cat: TVQBCategory): String;
+begin
+  case Cat of
+    vqcTables:     Result := _('Tables');
+    vqcConditions: Result := _('When');
+    vqcJoin:       Result := _('Join');
+    vqcSort:       Result := _('Sort');
+    vqcGroup:      Result := _('Group');
+    vqcMath:       Result := _('Maths');
+    vqcLimit:      Result := _('Limit');
+  else
+    Result := '';
+  end;
+end;
+
+
+{ TVQBCard }
+
+constructor TVQBCard.Create(AOwner: TComponent; const ATitle: String; AAccent: TColor);
+begin
+  inherited Create(AOwner);
+  FTitle := ATitle;
+  FAccent := AAccent;
+  BevelOuter := bvNone;
+  StyleElements := [];
+  ParentBackground := False;
+  Color := VQB_BG;
+  DoubleBuffered := True;
+  Ctl3D := False;
+end;
+
+
+procedure TVQBCard.SetTitle(const Value: String);
+begin
+  if FTitle <> Value then begin
+    FTitle := Value;
+    Invalidate;
+  end;
+end;
+
+
+procedure TVQBCard.SetAccent(Value: TColor);
+begin
+  if FAccent <> Value then begin
+    FAccent := Value;
+    Invalidate;
+  end;
+end;
+
+
+procedure TVQBCard.Paint;
+var
+  R: TRect;
+begin
+  // Workspace background, so the rounded corners blend in
+  Canvas.Brush.Style := bsSolid;
+  Canvas.Brush.Color := VQB_BG;
+  Canvas.FillRect(ClientRect);
+
+  // Soft drop shadow
+  Canvas.Pen.Style := psClear;
+  Canvas.Brush.Color := VQB_SHADOW;
+  Canvas.RoundRect(Rect(3, 5, Width - 1, Height - 1), 10, 10);
+
+  // Card body
+  Canvas.Brush.Color := clWhite;
+  Canvas.Pen.Style := psSolid;
+  Canvas.Pen.Color := VQB_BORDER;
+  Canvas.RoundRect(Rect(0, 0, Width - 4, Height - 4), 10, 10);
+
+  // Coloured header band with square bottom corners
+  Canvas.Pen.Style := psClear;
+  Canvas.Brush.Color := FAccent;
+  Canvas.RoundRect(Rect(0, 0, Width - 4, VQB_HEADER + 10), 10, 10);
+  Canvas.FillRect(Rect(0, VQB_HEADER - 10, Width - 4, VQB_HEADER));
+
+  // Title
+  Canvas.Brush.Style := bsClear;
+  Canvas.Font.Assign(Font);
+  Canvas.Font.Style := [fsBold];
+  Canvas.Font.Color := clWhite;
+  Canvas.TextOut(12, (VQB_HEADER - Canvas.TextHeight('Wg')) div 2, FTitle);
+  Canvas.Brush.Style := bsSolid;
+end;
+
+
+{ TVQBCategoryButton }
+
+constructor TVQBCategoryButton.Create(AOwner: TComponent; ACategory: TVQBCategory;
+  const ACaption: String; AAccent: TColor);
+begin
+  inherited Create(AOwner);
+  FCategory := ACategory;
+  FAccent := AAccent;
+  FSelected := False;
+  Caption := ACaption;
+  BevelOuter := bvNone;
+  StyleElements := [];
+  ParentBackground := False;
+  Color := VQB_BG;
+  Height := 46;
+  Cursor := crHandPoint;
+  DoubleBuffered := True;
+  Ctl3D := False;
+end;
+
+
+procedure TVQBCategoryButton.SetSelected(const Value: Boolean);
+begin
+  if FSelected <> Value then begin
+    FSelected := Value;
+    Invalidate;
+  end;
+end;
+
+
+procedure TVQBCategoryButton.Paint;
+var
+  R: TRect;
+begin
+  Canvas.Brush.Style := bsSolid;
+  Canvas.Brush.Color := VQB_BG;
+  Canvas.FillRect(ClientRect);
+
+  Canvas.Pen.Style := psClear;
+  Canvas.Brush.Color := FAccent;
+  Canvas.RoundRect(Rect(4, 4, Width - 4, Height - 4), 9, 9);
+
+  if FSelected then begin
+    Canvas.Brush.Color := clWhite;
+    Canvas.RoundRect(Rect(7, 10, 12, Height - 10), 3, 3);
+  end;
+
+  Canvas.Brush.Style := bsClear;
+  Canvas.Font.Assign(Font);
+  Canvas.Font.Style := [fsBold];
+  Canvas.Font.Color := clWhite;
+  R := Rect(10, 4, Width - 6, Height - 4);
+  DrawText(Canvas.Handle, PChar(Caption), -1, R,
+    DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+  Canvas.Brush.Style := bsSolid;
 end;
 
 
@@ -278,6 +513,8 @@ begin
   FChoices := TObjectList<TVQBColumnChoice>.Create(True);
   FCards := TObjectList<TPanel>.Create(False);
   FColumnsCache := TDictionary<String, TStringList>.Create;
+  FCategoryButtons := TObjectList<TVQBCategoryButton>.Create(False);
+  FTemplateDefs := TObjectList<TVQBTemplateDef>.Create(True);
 
   FLimit := 0;
   FSelectedColumnTable := nil;
@@ -285,6 +522,9 @@ begin
 
   AttachDrag(pnlBlocks);
   AttachDrag(sbCanvas);
+
+  BuildCategoryBar;
+  ShowCategory(vqcTables);
 end;
 
 
@@ -297,6 +537,8 @@ begin
   FColumnsCache.Free;
   FCards.Free;
   FChoices.Free;
+  FTemplateDefs.Free;
+  FCategoryButtons.Free;
   FSorts.Free;
   FGroups.Free;
   FConditions.Free;
@@ -396,6 +638,245 @@ begin
   finally
     lbColumns.Items.EndUpdate;
   end;
+end;
+
+
+{ ------------------------------------------------------------------ }
+{ Category bar and palette templates                                }
+{ ------------------------------------------------------------------ }
+
+procedure TfrmVisualQueryBuilder.BuildCategoryBar;
+var
+  Cat: TVQBCategory;
+  Btn: TVQBCategoryButton;
+  y: Integer;
+begin
+  y := 10;
+  for Cat := Low(TVQBCategory) to High(TVQBCategory) do begin
+    Btn := TVQBCategoryButton.Create(Self, Cat, CategoryCaption(Cat), CategoryColor(Cat));
+    Btn.Parent := pnlCategories;
+    Btn.SetBounds(8, y, Max(60, pnlCategories.ClientWidth - 16), 46);
+    Btn.OnClick := CategoryButtonClick;
+    Btn.ShowHint := True;
+    Btn.Hint := CategoryCaption(Cat);
+    FCategoryButtons.Add(Btn);
+    Inc(y, 52);
+  end;
+end;
+
+
+procedure TfrmVisualQueryBuilder.CategoryButtonClick(Sender: TObject);
+begin
+  if Sender is TVQBCategoryButton then
+    ShowCategory(TVQBCategoryButton(Sender).Category);
+end;
+
+
+procedure TfrmVisualQueryBuilder.UpdateCategoryButtons;
+var
+  Btn: TVQBCategoryButton;
+begin
+  for Btn in FCategoryButtons do
+    Btn.Selected := Btn.Category = FCurrentCategory;
+end;
+
+
+procedure TfrmVisualQueryBuilder.ShowCategory(Cat: TVQBCategory);
+var
+  ShowTables, ShowTemplates: Boolean;
+begin
+  FCurrentCategory := Cat;
+  UpdateCategoryButtons;
+
+  ShowTables := Cat in [vqcTables, vqcJoin];
+  ShowTemplates := not ShowTables;
+
+  lblTables.Visible := ShowTables;
+  editSearch.Visible := ShowTables;
+  lbTables.Visible := ShowTables;
+  lblColumns.Visible := Cat = vqcTables;
+  lbColumns.Visible := Cat = vqcTables;
+  lblTemplates.Visible := ShowTemplates;
+  lbTemplates.Visible := ShowTemplates;
+
+  if ShowTemplates then begin
+    lblTemplates.Caption := CategoryCaption(Cat);
+    FillTemplates(Cat);
+  end else begin
+    if Cat = vqcJoin then
+      lblTables.Caption := _('Drag a table onto JOIN')
+    else
+      lblTables.Caption := _('Tables');
+    if FConnection <> nil then
+      RefreshTables;
+  end;
+end;
+
+
+procedure TfrmVisualQueryBuilder.AddTemplateDef(Cat: TVQBCategory; const ACaption: String;
+  const AOperator: String; const AAggregate: String; const ADirection: String;
+  ALimitValue: Int64; const AJoinType: String);
+var
+  Def: TVQBTemplateDef;
+begin
+  Def := TVQBTemplateDef.Create;
+  Def.Category := Cat;
+  Def.Caption := ACaption;
+  Def.Operator := AOperator;
+  Def.Aggregate := AAggregate;
+  Def.Direction := ADirection;
+  Def.LimitValue := ALimitValue;
+  Def.JoinType := AJoinType;
+  FTemplateDefs.Add(Def);
+  lbTemplates.Items.AddObject(ACaption, Def);
+end;
+
+
+procedure TfrmVisualQueryBuilder.FillTemplates(Cat: TVQBCategory);
+begin
+  lbTemplates.Items.BeginUpdate;
+  try
+    lbTemplates.Items.Clear;
+    FTemplateDefs.Clear;
+    case Cat of
+      vqcConditions: begin
+        AddTemplateDef(Cat, _('is equal to  ( = )'), '=', '', '', 0, '');
+        AddTemplateDef(Cat, _('is not equal to  ( <> )'), '<>', '', '', 0, '');
+        AddTemplateDef(Cat, _('is greater than  ( > )'), '>', '', '', 0, '');
+        AddTemplateDef(Cat, _('is greater or equal  ( >= )'), '>=', '', '', 0, '');
+        AddTemplateDef(Cat, _('is less than  ( < )'), '<', '', '', 0, '');
+        AddTemplateDef(Cat, _('is less or equal  ( <= )'), '<=', '', '', 0, '');
+        AddTemplateDef(Cat, _('contains  ( LIKE )'), 'LIKE', '', '', 0, '');
+        AddTemplateDef(Cat, _('is one of  ( IN )'), 'IN', '', '', 0, '');
+        AddTemplateDef(Cat, _('is between  ( BETWEEN )'), 'BETWEEN', '', '', 0, '');
+        AddTemplateDef(Cat, _('is empty  ( IS NULL )'), 'IS NULL', '', '', 0, '');
+        AddTemplateDef(Cat, _('is not empty  ( IS NOT NULL )'), 'IS NOT NULL', '', '', 0, '');
+      end;
+      vqcSort: begin
+        AddTemplateDef(Cat, _('sort ascending  ( A to Z )'), '', '', 'ASC', 0, '');
+        AddTemplateDef(Cat, _('sort descending  ( Z to A )'), '', '', 'DESC', 0, '');
+      end;
+      vqcGroup: begin
+        AddTemplateDef(Cat, _('group by the first column'), '', '', '', 0, '');
+      end;
+      vqcMath: begin
+        AddTemplateDef(Cat, _('count  ( COUNT )'), '', 'COUNT', '', 0, '');
+        AddTemplateDef(Cat, _('sum  ( SUM )'), '', 'SUM', '', 0, '');
+        AddTemplateDef(Cat, _('average  ( AVG )'), '', 'AVG', '', 0, '');
+        AddTemplateDef(Cat, _('smallest  ( MIN )'), '', 'MIN', '', 0, '');
+        AddTemplateDef(Cat, _('largest  ( MAX )'), '', 'MAX', '', 0, '');
+      end;
+      vqcLimit: begin
+        AddTemplateDef(Cat, _('show the first 10 rows'), '', '', '', 10, '');
+        AddTemplateDef(Cat, _('show the first 100 rows'), '', '', '', 100, '');
+        AddTemplateDef(Cat, _('show the first 1000 rows'), '', '', '', 1000, '');
+        AddTemplateDef(Cat, _('show all rows'), '', '', '', 0, '');
+      end;
+    end;
+  finally
+    lbTemplates.Items.EndUpdate;
+  end;
+end;
+
+
+function TfrmVisualQueryBuilder.FirstQueryTable: TDBObject;
+begin
+  Result := nil;
+  if FTables.Count > 0 then
+    Result := FTables[0].Obj
+  else if FJoins.Count > 0 then
+    Result := FJoins[0].Obj;
+end;
+
+
+procedure TfrmVisualQueryBuilder.ApplyTemplate(Def: TVQBTemplateDef);
+var
+  Base: TDBObject;
+  Col: String;
+  F: TVQBField;
+begin
+  if Def = nil then Exit;
+
+  if Def.Category = vqcLimit then begin
+    FLimit := Def.LimitValue;
+    RequestRender;
+    Exit;
+  end;
+
+  if Def.Category = vqcJoin then begin
+    if SelectedTable <> nil then
+      AddJoinFor(SelectedTable);
+    RequestRender;
+    Exit;
+  end;
+
+  Base := SelectedTable;
+  if Base = nil then
+    Base := FirstQueryTable;
+  if Base = nil then begin
+    ErrorDialog(_('Please drop a table into the FROM block first.'));
+    Exit;
+  end;
+
+  EnsureTableInQuery(Base);
+  Col := FirstColumnOf(Base);
+
+  case Def.Category of
+    vqcConditions: begin
+      if Col = '' then Exit;
+      AddConditionFor(Base, Col);
+      if FConditions.Count > 0 then
+        FConditions.Last.Operator := Def.Operator;
+    end;
+    vqcSort: begin
+      if Col = '' then Exit;
+      AddSortFor(Base, Col);
+      if (FSorts.Count > 0) and (Def.Direction <> '') then
+        FSorts.Last.Direction := Def.Direction;
+    end;
+    vqcGroup: begin
+      if Col = '' then Exit;
+      AddGroupFor(Base, Col);
+    end;
+    vqcMath: begin
+      F := TVQBField.Create;
+      F.Obj := Base;
+      if Col <> '' then
+        F.ColumnName := Col
+      else
+        F.ColumnName := '*';
+      F.Aggregate := Def.Aggregate;
+      FFields.Add(F);
+    end;
+  end;
+  RequestRender;
+end;
+
+
+procedure TfrmVisualQueryBuilder.HandleTemplateDrop;
+begin
+  if (lbTemplates.ItemIndex < 0) or (lbTemplates.ItemIndex >= lbTemplates.Items.Count) then Exit;
+  ApplyTemplate(TVQBTemplateDef(lbTemplates.Items.Objects[lbTemplates.ItemIndex]));
+end;
+
+
+procedure TfrmVisualQueryBuilder.lbTemplatesDblClick(Sender: TObject);
+begin
+  HandleTemplateDrop;
+end;
+
+
+procedure TfrmVisualQueryBuilder.btnSendToEditorClick(Sender: TObject);
+var
+  SQL: String;
+  Tab: TQueryTab;
+begin
+  SQL := Trim(SynMemoSQL.Text);
+  if SQL = '' then Exit;
+  Tab := MainForm.GetOrCreateEmptyQueryTab(True);
+  if Tab = nil then Exit;
+  Tab.Memo.Text := SQL;
+  ModalResult := mrOk;
 end;
 
 
@@ -734,7 +1215,7 @@ end;
 procedure TfrmVisualQueryBuilder.CanvasDragOver(Sender: TObject; Source: TObject;
   X, Y: Integer; State: TDragState; var Accept: Boolean);
 begin
-  Accept := (Source = lbTables) or (Source = lbColumns);
+  Accept := (Source = lbTables) or (Source = lbColumns) or (Source = lbTemplates);
 end;
 
 
@@ -761,7 +1242,9 @@ begin
   if Source = lbTables then
     HandleTableDrop(Kind)
   else if Source = lbColumns then
-    HandleColumnDrop(Kind);
+    HandleColumnDrop(Kind)
+  else if Source = lbTemplates then
+    HandleTemplateDrop;
 end;
 
 
@@ -793,8 +1276,10 @@ begin
     Ord(vbkFrom):
       AddBaseTable(Obj);
   else
-    // Dropped on the free canvas area
-    if (FTables.Count = 0) and (FJoins.Count = 0) then
+    // Dropped on the free canvas area: the active category decides what to do
+    if FCurrentCategory = vqcJoin then
+      AddJoinFor(Obj)
+    else if (FTables.Count = 0) and (FJoins.Count = 0) then
       AddBaseTable(Obj)
     else
       AddJoinFor(Obj);
@@ -965,38 +1450,15 @@ end;
 
 
 function TfrmVisualQueryBuilder.CreateCard(Kind: TVQBBlockKind; const ATitle: String): TPanel;
-var
-  Header: TPanel;
-  lbl: TLabel;
 begin
-  Result := TPanel.Create(pnlBlocks);
+  // Rounded Scratch-like card, which paints its own coloured header
+  Result := TVQBCard.Create(pnlBlocks, ATitle, BlockColor(Kind));
   Result.Parent := pnlBlocks;
-  Result.BevelOuter := bvNone;
-  Result.Color := clWhite;
-  Result.StyleElements := [];
   Result.Tag := Ord(Kind);
+  Result.Font.Assign(Font);
   Result.Width := Max(320, pnlBlocks.ClientWidth - 46);
   Result.Height := 60;
   FCards.Add(Result);
-
-  Header := TPanel.Create(Result);
-  Header.Parent := Result;
-  Header.Align := alTop;
-  Header.Height := 28;
-  Header.BevelOuter := bvNone;
-  Header.Color := BlockColor(Kind);
-  Header.StyleElements := [];
-  Header.Tag := Ord(Kind);
-
-  lbl := TLabel.Create(Header);
-  lbl.Parent := Header;
-  lbl.Left := 10;
-  lbl.Top := 7;
-  lbl.Caption := ATitle;
-  lbl.Font.Style := [fsBold];
-  lbl.Font.Color := clWhite;
-  lbl.Transparent := True;
-  lbl.Tag := Ord(Kind);
 end;
 
 
@@ -1354,7 +1816,7 @@ var
   i, y, R: Integer;
   S: TVQBSort;
   cb: TComboBox;
-  btn: TButton;
+  btn, btn2: TButton;
 begin
   Card := CreateCard(vbkOrderBy, _('ORDER BY - sorting'));
   R := Card.Width - 8;
@@ -1367,15 +1829,23 @@ begin
 
   for i := 0 to FSorts.Count - 1 do begin
     S := FSorts[i];
-    cb := MakeCombo(Card, 8, y, R - 8 - 110 - 40, []);
+    cb := MakeCombo(Card, 8, y, Max(90, R - 188), []);
     FillColumnCombo(cb, S.Obj, S.ColumnName);
     cb.Tag := i * 4 + 0;
     cb.OnChange := SortComboChange;
 
-    cb := MakeCombo(Card, R - 110, y, 72, ['ASC', 'DESC']);
+    cb := MakeCombo(Card, R - 172, y, 78, ['ASC', 'DESC']);
     cb.ItemIndex := Max(0, cb.Items.IndexOf(S.Direction));
     cb.Tag := i * 4 + 1;
     cb.OnChange := SortComboChange;
+
+    btn2 := MakeButton(Card, R - 90, y, 24, '^');
+    btn2.Tag := i;
+    btn2.OnClick := btnSortUpClick;
+
+    btn2 := MakeButton(Card, R - 62, y, 24, 'v');
+    btn2.Tag := i;
+    btn2.OnClick := btnSortDownClick;
 
     btn := MakeButton(Card, R - 34, y, 30, 'x');
     btn.Tag := i;
@@ -1527,6 +1997,28 @@ begin
   i := TControl(Sender).Tag;
   if (i >= 0) and (i < FSorts.Count) then
     FSorts.Delete(i);
+  RequestRender;
+end;
+
+
+procedure TfrmVisualQueryBuilder.btnSortUpClick(Sender: TObject);
+var
+  i: Integer;
+begin
+  i := TControl(Sender).Tag;
+  if (i > 0) and (i < FSorts.Count) then
+    FSorts.Exchange(i, i - 1);
+  RequestRender;
+end;
+
+
+procedure TfrmVisualQueryBuilder.btnSortDownClick(Sender: TObject);
+var
+  i: Integer;
+begin
+  i := TControl(Sender).Tag;
+  if (i >= 0) and (i < FSorts.Count - 1) then
+    FSorts.Exchange(i, i + 1);
   RequestRender;
 end;
 

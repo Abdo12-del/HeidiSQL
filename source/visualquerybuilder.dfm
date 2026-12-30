@@ -112,6 +112,16 @@ object frmVisualQueryBuilder: TfrmVisualQueryBuilder
       TabOrder = 2
       OnClick = btnCopySQLClick
     end
+    object btnSendToEditor: TButton
+      Left = 708
+      Top = 10
+      Width = 128
+      Height = 27
+      Anchors = [akTop, akRight]
+      Caption = 'Open in SQL tab'
+      TabOrder = 4
+      OnClick = btnSendToEditorClick
+    end
     object btnRun: TButton
       Left = 948
       Top = 10
@@ -124,8 +134,19 @@ object frmVisualQueryBuilder: TfrmVisualQueryBuilder
       OnClick = btnRunClick
     end
   end
-  object pnlLeft: TPanel
+  object pnlCategories: TPanel
     Left = 0
+    Top = 46
+    Width = 96
+    Height = 414
+    Align = alLeft
+    BevelOuter = bvNone
+    Color = 15790320
+    ParentBackground = False
+    TabOrder = 5
+  end
+  object pnlLeft: TPanel
+    Left = 96
     Top = 46
     Width = 250
     Height = 414
@@ -144,6 +165,20 @@ object frmVisualQueryBuilder: TfrmVisualQueryBuilder
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+    end
+    object lblTemplates: TLabel
+      Left = 12
+      Top = 10
+      Width = 60
+      Height = 15
+      Caption = 'Blocks'
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
+      Font.Style = [fsBold]
+      ParentFont = False
+      Visible = False
     end
     object lblColumns: TLabel
       Left = 12
@@ -190,6 +225,18 @@ object frmVisualQueryBuilder: TfrmVisualQueryBuilder
       ItemHeight = 18
       TabOrder = 2
       OnDblClick = lbColumnsDblClick
+      OnMouseDown = ListBoxMouseDown
+    end
+    object lbTemplates: TListBox
+      Left = 12
+      Top = 32
+      Width = 226
+      Height = 372
+      Anchors = [akLeft, akTop, akRight, akBottom]
+      ItemHeight = 18
+      TabOrder = 3
+      Visible = False
+      OnDblClick = lbTemplatesDblClick
       OnMouseDown = ListBoxMouseDown
     end
   end
