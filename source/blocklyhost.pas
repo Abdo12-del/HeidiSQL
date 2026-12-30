@@ -11,24 +11,30 @@ unit blocklyhost;
 //
 // Two modes are supported:
 //
-// 1. Embedded mode (WebView2). Enable it by uncommenting the VQB_WEBVIEW2
-//    define below. It additionally needs
+// 1. Embedded mode (WebView2), compiled when VQB_WEBVIEW2 is defined. It needs
 //      - the Microsoft Edge WebView2 runtime (ships with Windows 11 and with
 //        most Windows 10 installations, a standalone installer exists), and
-//      - WebView2Loader.dll next to heidisql.exe. Delphi links that DLL
-//        statically through Vcl.Edge, so an embedded mode build refuses to
-//        start without it. That is why the mode is optional and off by
-//        default - the normal HeidiSQL build must never depend on it.
+//      - WebView2Loader.dll next to heidisql.exe. Vcl.Edge links that DLL when
+//        the process starts, so the DLL has to be deployed with the executable.
 //
-// 2. Browser mode (the default). The page is opened in the default browser,
-//    the SQL is copied there with the page's "Copy SQL" button and pasted
-//    here with "Paste SQL from clipboard".
+//    Nothing has to be edited here for a normal build: build.php checks for
+//    <Studio>\Redist\win64\WebView2Loader.dll (installed by the "EdgeView2 SDK"
+//    package from GetIt), passes -DVQB_WEBVIEW2 only when that file exists and
+//    copies it into out\. Builds without the DLL get the browser mode below
+//    instead of an executable which might not start.
+//
+//    For an IDE build: add VQB_WEBVIEW2 to the project's conditional defines
+//    and copy the DLL next to the executable (project option "Build events").
+//
+// 2. Browser mode, the fallback. The page is opened in the default browser, the
+//    SQL is copied there with the page's "Copy SQL" button and pasted here with
+//    "Paste SQL from clipboard".
 //
 // Neither mode changes the connection layer or the query engine, the form only
 // fills a query tab which is already there.
 
-// Uncomment the next line (remove the space between "{" and "$") to compile
-// the embedded WebView2 mode.
+// Manual switch. Keep it disabled and let build.php decide, or remove the space
+// between "{" and "$" to force the embedded mode in an IDE build.
 { $DEFINE VQB_WEBVIEW2 }
 
 interface
@@ -227,6 +233,15 @@ begin
   end;
 
   {$IFDEF VQB_WEBVIEW2}
+  if not TBlocklyEdgeHost.RuntimeAvailable then begin
+    lblHint.Caption := _('The Microsoft Edge WebView2 runtime is not installed, so the ' +
+      'builder cannot be shown inside this window. Install the runtime ("Evergreen ' +
+      'bootstrapper" from Microsoft) or use "Open in browser" and the clipboard.');
+    lblHint.Visible := True;
+    UpdateStatus(_('WebView2 runtime missing'));
+    UpdateButtons;
+    Exit;
+  end;
   ProfileDir := GetEnvironmentVariable('LOCALAPPDATA');
   if Trim(ProfileDir) = '' then
     ProfileDir := GetTempDir;

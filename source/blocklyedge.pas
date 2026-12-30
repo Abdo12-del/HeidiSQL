@@ -17,7 +17,7 @@ unit blocklyedge;
 interface
 
 uses
-  Winapi.Windows, Winapi.Messages, Winapi.ActiveX, Winapi.WebView2,
+  Winapi.Windows, Winapi.Messages, Winapi.ActiveX, Winapi.WebView2, Winapi.EdgeUtils,
   System.SysUtils, System.Classes, Vcl.Controls, Vcl.Edge;
 
 type
@@ -33,6 +33,10 @@ type
     procedure DoWebMessageReceived(Sender: TCustomEdgeBrowser;
       Args: TWebMessageReceivedEventArgs);
   public
+    // True when this Windows version supports WebView2 and the Edge WebView2
+    // runtime is installed. Checked before a browser gets created, so the form
+    // can show a readable message instead of an empty grey area.
+    class function RuntimeAvailable: Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function CreateBrowser(AParent: TWinControl; const AUserDataFolder: String): Boolean;
@@ -43,6 +47,23 @@ type
   end;
 
 implementation
+
+
+class function TBlocklyEdgeHost.RuntimeAvailable: Boolean;
+var
+  Supported, Installed: Boolean;
+begin
+  Result := False;
+  try
+    Supported := IsEdgeSupported;
+    Installed := WebView2RuntimeInstalled;
+    Result := Supported and Installed;
+  except
+    on E: Exception do
+      // A missing WebView2Loader.dll or a broken runtime installation
+      Result := False;
+  end;
+end;
 
 
 constructor TBlocklyEdgeHost.Create(AOwner: TComponent);

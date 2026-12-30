@@ -113,6 +113,7 @@ Source: "fbclient-5.0-64.dll"; DestDir: "{app}"; DestName: "fbclient-5.0.dll"; F
 ; SQL function definitions
 Source: "functions-*.ini"; DestDir: "{app}"; Flags: ignoreversion
 Source: "blockly\*"; DestDir: "{app}\blockly"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 
 [Icons]

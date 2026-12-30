@@ -30,6 +30,38 @@ const LIB_DIR = STUDIO_DIR . 'lib\\';
 const MAD_DIR = 'C:\\Program Files (x86)\\madCollection\\';
 
 
+/**
+ * WebView2 loader detection.
+ *
+ * The embedded Blockly editor (source/blocklyhost.pas, define VQB_WEBVIEW2) needs
+ * WebView2Loader.dll next to the executable. The DLL is not part of a plain RAD
+ * Studio installation: it comes with the "EdgeView2 SDK" package from GetIt,
+ * which places it in the Redist folder.
+ *
+ * The define is therefore only set when the DLL is found here - a build without
+ * the DLL must not create an executable that cannot find it at startup.
+ */
+function findWebView2Loader(): string
+{
+    $candidates = [
+        STUDIO_DIR . 'Redist\\win64\\WebView2Loader.dll',
+        STUDIO_DIR . 'Redist\\win32\\WebView2Loader.dll',
+        STUDIO_DIR . 'bin64\\WebView2Loader.dll',
+        STUDIO_DIR . 'bin\\WebView2Loader.dll',
+        BASE_DIR . 'extra\\WebView2Loader.dll',
+    ];
+    foreach ($candidates as $candidate) {
+        if (file_exists($candidate))
+            return $candidate;
+    }
+    return '';
+}
+
+
+define('WEBVIEW2_LOADER', findWebView2Loader());
+define('WEBVIEW2_DEFINE', WEBVIEW2_LOADER !== '' ? ';VQB_WEBVIEW2' : '');
+
+
 function dumpMessage(string $text = '', bool $blankLineAbove = false): void
 {
     if ($blankLineAbove)
@@ -74,7 +106,7 @@ function compilerCommand(int $bit, string $outputNameExtension): string
             .MAD_DIR.'madBasic\BDS23\win'.$bit.';'
             .'"',
         //'-K00400000', // Image-Basisadresse
-        '-DmadExcept;DEBUG', // define conditionals
+        '-DmadExcept;DEBUG'.WEBVIEW2_DEFINE, // define conditionals (VQB_WEBVIEW2 only with a loader DLL)
         '-GD', // detailed map file
         '--high-entropy-va:off', // ASLR, error on startup, no main form, then crash
         //'--dynamic-base:off', // ASLR since Vista, works here
@@ -217,12 +249,24 @@ foreach($compileBits as $bit)
     execCommand('"'.COMPILER_DIR . 'brcc32.exe" source\\vcl-styles-utils\\AwesomeFont.rc');
     execCommand('"'.COMPILER_DIR . 'brcc32.exe" source\\vcl-styles-utils\\AwesomeFont_zip.rc');
 
+    dumpMessage('Block query builder: '.(
+        WEBVIEW2_LOADER !== ''
+            ? 'embedded mode enabled (VQB_WEBVIEW2), loader '.WEBVIEW2_LOADER
+            : 'browser mode, WebView2Loader.dll not found in the Redist folder'
+    ), true);
+
     dumpMessage('Copy block query builder page...', true);
     chdir(BASE_DIR);
     $blocklyTarget = BASE_DIR . 'out' . DS . 'blockly';
     if (is_dir($blocklyTarget))
         execCommand('rmdir /S /Q "'.$blocklyTarget.'"');
     execCommand('xcopy "'.BASE_DIR.'res\\web\\blockly-query-builder" "'.$blocklyTarget.'" /E /I /Y /Q');
+
+    if (WEBVIEW2_LOADER !== '') {
+        dumpMessage('Copy WebView2Loader.dll...');
+        if (!copy(WEBVIEW2_LOADER, BASE_DIR.'out'.DS.'WebView2Loader.dll'))
+            die('Could not copy '.WEBVIEW2_LOADER.' to out\. The embedded Blockly editor would not start.');
+    }
 
     dumpMessage('Compile main project...', true);
     chdir(BASE_DIR.'packages\\'.PACKAGE_DIR);

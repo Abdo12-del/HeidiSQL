@@ -78,37 +78,38 @@ to be re-implemented in JavaScript or Rust (or bridged to a small server).
 * Con: throws away everything HeidiSQL already solves - 19 connection types,
   SSH tunnels, data grids, export, synchronisation, six database engines.
 
-### 2. WebView2 inside HeidiSQL (implemented, off by default)
+### 2. WebView2 inside HeidiSQL (implemented, enabled automatically when possible)
 
 `source/blocklyhost.pas` brings this page into a normal VCL form
 (`Tools > Block query builder`), `source/blocklyedge.pas` holds the whole
 WebView2 code. Delphi 10.4+ ships `TEdgeBrowser` (`Vcl.Edge`), so no third-party
 library is needed.
 
-The embedded mode is compiled only when `VQB_WEBVIEW2` is defined. To enable it,
-remove the space in the define at the top of `blocklyhost.pas`:
+The embedded mode needs `VQB_WEBVIEW2` to be defined, and it needs
+`WebView2Loader.dll` next to `heidisql.exe` - `Vcl.Edge` links that DLL when the
+process starts, so a build which defines `VQB_WEBVIEW2` must also deploy it.
 
-```pascal
-{ $DEFINE VQB_WEBVIEW2 }   ->   {$DEFINE VQB_WEBVIEW2}
-```
+`build.php` decides that automatically, which is why no build can break:
 
-Why it is optional: `Vcl.Edge` links `WebView2Loader.dll` statically. If that
-DLL is missing next to `heidisql.exe`, the application does not even start - so
-the normal HeidiSQL build must not depend on it.
+1. it looks for `WebView2Loader.dll` in
+   `<Studio>\Redist\win64\`, `<Studio>\Redist\win32\`, `<Studio>\bin64\` and
+   `extra/` (the `Redist` folder is filled by the **EdgeView2 SDK** package of the
+   GetIt package manager, `Tools > GetIt Package Manager > "EdgeView2"`),
+2. found -> `-DVQB_WEBVIEW2` is passed to `dcc64` and the DLL is copied to
+   `out/`, so the resulting `heidisql64.exe` can start,
+3. not found -> the build stays in browser mode; nothing references the DLL.
 
-Requirements for the embedded mode:
+For an IDE build, add `VQB_WEBVIEW2` to the project's conditional defines and
+copy the DLL next to the executable (Embarcadero's documented post-build event).
+
+Runtime requirements of the end user:
 
 * Microsoft Edge WebView2 Evergreen Runtime. Preinstalled on Windows 11 and
-  rolled out to Windows 10 by Edge updates; a redistributable installer exists
-  for anything older.
-* `WebView2Loader.dll` next to `heidisql.exe`, usually found in
-  `C:\Program Files (x86)\Embarcadero\Studio\23.0\bin64\`.
-* This folder, copied to `out/blockly/` (or to `<install dir>/blockly/`) by
-  `build.php` and the InnoSetup script.
-
-Without the define, the same menu item opens the page in the default browser and
-offers "Paste SQL from clipboard" - the feature stays usable, nothing else is
-carried along.
+  rolled out to Windows 10 by Edge updates; a redistributable bootstrapper
+  exists for anything older. If it is missing, the form says so and offers
+  "Open in browser" instead of showing an empty area.
+* This folder, copied to `out/blockly/` (or `<install dir>/blockly/`) - done by
+  `build.php`, shipped by the InnoSetup script.
 
 ### 3. Native VCL blocks (already implemented)
 
