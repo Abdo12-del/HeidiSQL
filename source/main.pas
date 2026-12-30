@@ -22,7 +22,8 @@ uses
   System.ImageList, Vcl.Styles.Utils.Forms,
   Vcl.VirtualImageList, Vcl.BaseImageCollection, Vcl.ImageCollection, System.IniFiles, extra_controls,
   SynEditCodeFolding, SynEditStrConst, texteditor, System.Character, generic_types, Sequal.Suggest,
-  VirtualTrees.BaseAncestorVCL, VirtualTrees.BaseTree, VirtualTrees.AncestorVCL;
+  VirtualTrees.BaseAncestorVCL, VirtualTrees.BaseTree, VirtualTrees.AncestorVCL,
+  visualquerybuilder;
 
 
 type
@@ -236,9 +237,11 @@ type
     N7a: TMenuItem;
     menuReadme: TMenuItem;
     actUserManager: TAction;
+    actVisualQueryBuilder: TAction;
     actAboutBox: TAction;
     actMaintenance: TAction;
     menuMaintenance: TMenuItem;
+    MenuVisualQueryBuilder: TMenuItem;
     actPrintList: TAction;
     actCopyTable: TAction;
     ToolButton9: TToolButton;
@@ -832,6 +835,7 @@ type
     procedure AddEditorCommandMenu(const S: string);
     procedure EditorCommandOnClick(Sender: TObject);
     procedure actUserManagerExecute(Sender: TObject);
+    procedure actVisualQueryBuilderExecute(Sender: TObject);
     procedure actAboutBoxExecute(Sender: TObject);
     procedure actApplyFilterExecute(Sender: TObject);
     procedure actClearEditorExecute(Sender: TObject);
@@ -2941,6 +2945,27 @@ begin
   Dialog.ShowModal;
   Dialog.Free;
 end;
+
+
+procedure TMainForm.actVisualQueryBuilderExecute(Sender: TObject);
+var
+  Dialog: TfrmVisualQueryBuilder;
+begin
+  // The visual query builder needs an active session, as it reads the tables
+  // and columns of the current database directly from the server.
+  if not Assigned(ActiveConnection) then begin
+    ErrorDialog(_('Please open a session before using the visual query builder.'));
+    Exit;
+  end;
+  Dialog := TfrmVisualQueryBuilder.Create(Self);
+  try
+    Dialog.Connection := ActiveConnection;
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+  end;
+end;
+
 
 procedure TMainForm.actAboutBoxExecute(Sender: TObject);
 var
