@@ -217,6 +217,13 @@ foreach($compileBits as $bit)
     execCommand('"'.COMPILER_DIR . 'brcc32.exe" source\\vcl-styles-utils\\AwesomeFont.rc');
     execCommand('"'.COMPILER_DIR . 'brcc32.exe" source\\vcl-styles-utils\\AwesomeFont_zip.rc');
 
+    dumpMessage('Copy block query builder page...', true);
+    chdir(BASE_DIR);
+    $blocklyTarget = BASE_DIR . 'out' . DS . 'blockly';
+    if (is_dir($blocklyTarget))
+        execCommand('rmdir /S /Q "'.$blocklyTarget.'"');
+    execCommand('xcopy "'.BASE_DIR.'res\\web\\blockly-query-builder" "'.$blocklyTarget.'" /E /I /Y /Q');
+
     dumpMessage('Compile main project...', true);
     chdir(BASE_DIR.'packages\\'.PACKAGE_DIR);
     execCommand(compilerCommand($bit, 'exe').' -E"'.BASE_DIR.'out" heidisql.dpr');

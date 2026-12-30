@@ -112,6 +112,7 @@ Source: "ibclient64-14.1.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "fbclient-5.0-64.dll"; DestDir: "{app}"; DestName: "fbclient-5.0.dll"; Flags: ignoreversion
 ; SQL function definitions
 Source: "functions-*.ini"; DestDir: "{app}"; Flags: ignoreversion
+Source: "blockly\*"; DestDir: "{app}\blockly"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 
 [Icons]

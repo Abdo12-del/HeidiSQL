@@ -3,9 +3,9 @@
 A Scratch-like SQL editor built on [Blockly](https://developers.google.com/blockly)
 13.5.1. It turns a stack of blocks into engine-aware SQL.
 
-This folder is a prototype that answers one question: *what would a real Blockly
-editor for HeidiSQL look like?* It runs stand-alone in any browser today, and it
-is ready to be hosted inside the HeidiSQL window through WebView2.
+This folder is the page of the block query builder. It runs stand-alone in any
+browser, and it is hosted by HeidiSQL through WebView2 - see
+`source/blocklyhost.pas` and `Tools > Block query builder` in the menu.
 
 ## Try it
 
@@ -43,32 +43,29 @@ nothing is loaded from a CDN.
 * **Sorting** - `ORDER BY ... ASC|DESC`, stackable
 * **Grouping** - `GROUP BY ...`, stackable
 
-## Host protocol (for embedding into HeidiSQL)
+## Host protocol
 
-The page talks to a native host through the WebView2 message channel. Without a
-host it silently falls back to stand-alone mode.
+The page talks to the native host through the WebView2 channel. Without a host
+it silently falls back to stand-alone mode (copy the SQL manually).
 
-Host -> page (`PostWebMessageAsJson`):
+Page -> host, via `window.chrome.webview.postMessage`:
 
-```json
-{
-  "type": "schema",
-  "database": "sakila",
-  "tables": [
-    { "name": "actor", "columns": ["actor_id", "first_name", "last_name"] }
-  ]
-}
+| Message | Meaning |
+| --- | --- |
+| `{ "type": "ready" }` | the page has loaded, the host may now push the schema |
+| `{ "type": "run", "sql": "..." }` | the user pressed "Run query" |
+| `{ "type": "sql", "sql": "..." }` | answer to a SQL request of the host |
+
+Host -> page, via `TEdgeBrowser.ExecuteScript`:
+
+```javascript
+VQB.setDialect('mysql');                       // mysql, postgres, mssql, sqlite, firebird
+VQB.receiveSchema('{"database":"sakila","tables":[{"name":"actor","columns":["actor_id"]}]}');
 ```
 
-Page -> host (`window.chrome.webview.postMessage`):
-
-```json
-{ "type": "run", "sql": "SELECT `film`.`title` FROM `film` LIMIT 10" }
-```
-
-Anything else the host needs can be added to the same envelope, for example
-`{ "type": "insert", "sql": ... }` to push the statement into the query editor
-instead of executing it.
+`receiveSchema` accepts the JSON as string or as object. When the database name
+changes, the page replaces the demo query by a minimal one for the first table,
+so blocks never point at tables which do not exist.
 
 ## Three ways to wrap it
 
@@ -81,39 +78,37 @@ to be re-implemented in JavaScript or Rust (or bridged to a small server).
 * Con: throws away everything HeidiSQL already solves - 19 connection types,
   SSH tunnels, data grids, export, synchronisation, six database engines.
 
-### 2. WebView2 inside HeidiSQL (recommended)
+### 2. WebView2 inside HeidiSQL (implemented, off by default)
 
-Delphi 10.4+ ships `TEdgeBrowser` (`Vcl.Edge`), which wraps Microsoft Edge
-WebView2 - no third-party library needed. The block editor lives in a normal
-VCL form, the rest of the application is untouched.
+`source/blocklyhost.pas` brings this page into a normal VCL form
+(`Tools > Block query builder`), `source/blocklyedge.pas` holds the whole
+WebView2 code. Delphi 10.4+ ships `TEdgeBrowser` (`Vcl.Edge`), so no third-party
+library is needed.
+
+The embedded mode is compiled only when `VQB_WEBVIEW2` is defined. To enable it,
+remove the space in the define at the top of `blocklyhost.pas`:
 
 ```pascal
-uses Vcl.Edge;
-
-// in the form's OnCreate
-FEdge := TEdgeBrowser.Create(Self);
-FEdge.Parent := Self;
-FEdge.Align := alClient;
-FEdge.OnWebMessageReceived := EdgeWebMessageReceived;
-FEdge.Navigate('file:///' + ExtractFilePath(ParamStr(0)) + 'blockly/index.html');
-
-// push the schema of the active session
-FEdge.ExecuteScript('VQB.setSchema(' + SchemaAsJson + ');');
-
-procedure TForm.EdgeWebMessageReceived(Sender: TObject; const Args: TWebMessageReceivedEventArgs);
-begin
-  // Args.WebMessageAsJson -> "{""type"":""run"",""sql"":""...""}"
-end;
+{ $DEFINE VQB_WEBVIEW2 }   ->   {$DEFINE VQB_WEBVIEW2}
 ```
 
-Requirements:
+Why it is optional: `Vcl.Edge` links `WebView2Loader.dll` statically. If that
+DLL is missing next to `heidisql.exe`, the application does not even start - so
+the normal HeidiSQL build must not depend on it.
 
-* Microsoft Edge WebView2 Evergreen Runtime. It is preinstalled on Windows 11
-  and rolled out to Windows 10 by Edge updates; a redistributable installer is
-  available from Microsoft for anything older.
-* `WebView2Loader.dll` next to `heidisql.exe` (it ships with the Delphi
-  installation). That would be the only new file in `out/`.
-* This folder copied to `out/blockly/` by the deployment script.
+Requirements for the embedded mode:
+
+* Microsoft Edge WebView2 Evergreen Runtime. Preinstalled on Windows 11 and
+  rolled out to Windows 10 by Edge updates; a redistributable installer exists
+  for anything older.
+* `WebView2Loader.dll` next to `heidisql.exe`, usually found in
+  `C:\Program Files (x86)\Embarcadero\Studio\23.0\bin64\`.
+* This folder, copied to `out/blockly/` (or to `<install dir>/blockly/`) by
+  `build.php` and the InnoSetup script.
+
+Without the define, the same menu item opens the page in the default browser and
+offers "Paste SQL from clipboard" - the feature stays usable, nothing else is
+carried along.
 
 ### 3. Native VCL blocks (already implemented)
 

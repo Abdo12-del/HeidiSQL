@@ -2090,6 +2090,9 @@ object MainForm: TMainForm
       object MenuVisualQueryBuilder: TMenuItem
         Action = actVisualQueryBuilder
       end
+      object MenuBlocklyQueryBuilder: TMenuItem
+        Action = actBlocklyQueryBuilder
+      end
       object Bulktableeditor1: TMenuItem
         Action = actBulkTableEdit
       end
@@ -2270,6 +2273,12 @@ object MainForm: TMainForm
       Caption = 'Visual query builder'
       Hint = 'Build a query by dragging tables and columns into blocks'
       OnExecute = actVisualQueryBuilderExecute
+    end
+    object actBlocklyQueryBuilder: TAction
+      Category = 'Tools'
+      Caption = 'Block query builder'
+      Hint = 'Build a query with Scratch-like blocks in an embedded browser'
+      OnExecute = actBlocklyQueryBuilderExecute
     end
     object actCut: TAction
       Category = 'Various'

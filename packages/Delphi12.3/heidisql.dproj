@@ -204,6 +204,9 @@
         <DCCReference Include="..\..\source\visualquerybuilder.pas">
             <Form>frmVisualQueryBuilder</Form>
         </DCCReference>
+        <DCCReference Include="..\..\source\blocklyhost.pas">
+            <Form>frmBlocklyQueryBuilder</Form>
+        </DCCReference>
         <DCCReference Include="..\..\source\updatecheck.pas">
             <Form>frmUpdateCheck</Form>
         </DCCReference>

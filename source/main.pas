@@ -23,7 +23,7 @@ uses
   Vcl.VirtualImageList, Vcl.BaseImageCollection, Vcl.ImageCollection, System.IniFiles, extra_controls,
   SynEditCodeFolding, SynEditStrConst, texteditor, System.Character, generic_types, Sequal.Suggest,
   VirtualTrees.BaseAncestorVCL, VirtualTrees.BaseTree, VirtualTrees.AncestorVCL,
-  visualquerybuilder;
+  visualquerybuilder, blocklyhost;
 
 
 type
@@ -238,10 +238,12 @@ type
     menuReadme: TMenuItem;
     actUserManager: TAction;
     actVisualQueryBuilder: TAction;
+    actBlocklyQueryBuilder: TAction;
     actAboutBox: TAction;
     actMaintenance: TAction;
     menuMaintenance: TMenuItem;
     MenuVisualQueryBuilder: TMenuItem;
+    MenuBlocklyQueryBuilder: TMenuItem;
     actPrintList: TAction;
     actCopyTable: TAction;
     ToolButton9: TToolButton;
@@ -836,6 +838,7 @@ type
     procedure EditorCommandOnClick(Sender: TObject);
     procedure actUserManagerExecute(Sender: TObject);
     procedure actVisualQueryBuilderExecute(Sender: TObject);
+    procedure actBlocklyQueryBuilderExecute(Sender: TObject);
     procedure actAboutBoxExecute(Sender: TObject);
     procedure actApplyFilterExecute(Sender: TObject);
     procedure actClearEditorExecute(Sender: TObject);
@@ -2958,6 +2961,23 @@ begin
     Exit;
   end;
   Dialog := TfrmVisualQueryBuilder.Create(Self);
+  try
+    Dialog.Connection := ActiveConnection;
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+
+procedure TMainForm.actBlocklyQueryBuilderExecute(Sender: TObject);
+var
+  Dialog: TfrmBlocklyQueryBuilder;
+begin
+  // The block query builder hosts the HTML/Blockly editor in res/web. It reads
+  // the tables of the current session, so a connection is required - except in
+  // browser mode, where the page runs stand-alone and only the clipboard is used.
+  Dialog := TfrmBlocklyQueryBuilder.Create(Self);
   try
     Dialog.Connection := ActiveConnection;
     Dialog.ShowModal;

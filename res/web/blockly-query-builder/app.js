@@ -370,6 +370,12 @@
   // ------------------------------------------------------------------ example
 
   function loadExample(workspace) {
+    // The sakila demo is only meaningful for the built-in demo schema. As soon
+    // as HeidiSQL pushes a real database, a generic example is built from it.
+    if (schema !== DEMO_SCHEMA) {
+      loadSchemaExample(workspace);
+      return;
+    }
     workspace.clear();
     var query = workspace.newBlock('vqb_query');
     query.setFieldValue('film', 'TABLE');
@@ -413,6 +419,57 @@
     query.getInput('ORDER').connection.connect(order.previousConnection);
   }
 
+  // Example built from whatever schema is loaded: first table, its first
+  // column, a COUNT aggregate and - when there is a second table - a LEFT JOIN
+  // on the two first columns.
+  function loadSchemaExample(workspace) {
+    workspace.clear();
+    if (!schema.tables || !schema.tables.length) return;
+    var t1 = schema.tables[0];
+    var t2 = schema.tables.length > 1 ? schema.tables[1] : null;
+    var firstCol = t1.columns && t1.columns.length ? t1.columns[0] : '*';
+    var secondCol = t2 && t2.columns && t2.columns.length ? t2.columns[0] : '*';
+
+    var query = workspace.newBlock('vqb_query');
+    query.setFieldValue(t1.name, 'TABLE');
+    query.setFieldValue('10', 'LIMIT');
+    query.initSvg();
+    query.render();
+    query.moveBy(40, 40);
+
+    var col1 = workspace.newBlock('vqb_column');
+    col1.setFieldValue(t1.name + '.' + firstCol, 'COL');
+    col1.initSvg();
+    col1.render();
+    query.getInput('COLUMNS').connection.connect(col1.previousConnection);
+
+    var aggregate = workspace.newBlock('vqb_aggregate');
+    aggregate.setFieldValue('COUNT', 'FN');
+    aggregate.setFieldValue(t2 ? t2.name + '.' + secondCol : '*', 'COL');
+    aggregate.setFieldValue('row_count', 'ALIAS');
+    aggregate.initSvg();
+    aggregate.render();
+    col1.nextConnection.connect(aggregate.previousConnection);
+
+    if (t2) {
+      var join = workspace.newBlock('vqb_join');
+      join.setFieldValue('LEFT', 'TYPE');
+      join.setFieldValue(t2.name, 'TABLE');
+      join.setFieldValue(t1.name + '.' + firstCol, 'LEFT');
+      join.setFieldValue(t2.name + '.' + secondCol, 'RIGHT');
+      join.initSvg();
+      join.render();
+      query.getInput('JOINS').connection.connect(join.previousConnection);
+    }
+
+    var order = workspace.newBlock('vqb_order');
+    order.setFieldValue(t1.name + '.' + firstCol, 'COL');
+    order.setFieldValue('ASC', 'DIR');
+    order.initSvg();
+    order.render();
+    query.getInput('ORDER').connection.connect(order.previousConnection);
+  }
+
   // ------------------------------------------------------------------ bridge
 
   var hostBridge = {
@@ -430,27 +487,70 @@
     }
   };
 
+  // Replaces the demo query by a minimal one for the first table of a new
+  // schema. Only used when the database changes, so a host refresh keeps the
+  // blocks which are already on the workspace.
+  function starterQuery() {
+    if (!window.__vqbWorkspace || !schema.tables || !schema.tables.length) return;
+    var ws = window.__vqbWorkspace;
+    var first = schema.tables[0];
+    ws.clear();
+    var query = ws.newBlock('vqb_query');
+    query.setFieldValue(first.name, 'TABLE');
+    query.initSvg();
+    query.render();
+    query.moveBy(40, 40);
+    var column = first.columns && first.columns[0];
+    if (column) {
+      var col = ws.newBlock('vqb_column');
+      col.setFieldValue(first.name + '.' + column, 'COL');
+      col.initSvg();
+      col.render();
+      query.getInput('COLUMNS').connection.connect(col.previousConnection);
+    }
+  }
+
   function setSchema(next) {
+    if (typeof next === 'string') {
+      try { next = JSON.parse(next); } catch (err) { return; }
+    }
     if (!next || !next.tables) return;
+    var previousDb = schema ? schema.database : null;
     schema = next;
+    var info = document.getElementById('connInfo');
+    if (info) {
+      info.textContent = (next.database || 'stand-alone') + ' (' + next.tables.length + ' tables)';
+    }
     if (window.__vqbWorkspace) {
+      if (previousDb !== next.database) starterQuery();
       refreshDropdowns(window.__vqbWorkspace);
       generate();
     }
+  }
+
+  // Blockly's FieldDropdown.setOptions always resets the field to its first
+  // entry, so the current value is kept and restored here when it survived.
+  function keepOption(block, name, options) {
+    var field = block.getField(name);
+    if (!field || !field.setOptions) return;
+    var current = field.getValue();
+    field.setOptions(options);
+    var found = options.some(function (option) {
+      var value = Array.isArray(option) ? option[1] : option;
+      return value === current;
+    });
+    if (found) field.setValue(current);
   }
 
   function refreshDropdowns(workspace) {
     var blocks = workspace.getAllBlocks(false);
     for (var i = 0; i < blocks.length; i++) {
       var block = blocks[i];
-      ['TABLE'].forEach(function (name) {
-        var field = block.getField(name);
-        if (field && field.setOptions) field.setOptions(tableOptions());
-      });
-      ['COL', 'LEFT', 'RIGHT'].forEach(function (name) {
-        var field = block.getField(name);
-        if (field && field.setOptions) field.setOptions(columnOptions(name === 'COL' && block.type === 'vqb_aggregate'));
-      });
+      var isAggregate = block.type === 'vqb_aggregate';
+      keepOption(block, 'TABLE', tableOptions());
+      keepOption(block, 'COL', columnOptions(isAggregate));
+      keepOption(block, 'LEFT', columnOptions(false));
+      keepOption(block, 'RIGHT', columnOptions(false));
     }
   }
 
@@ -570,6 +670,9 @@
 
     loadExample(workspace);
     generate();
+
+    // Greet the host - it answers with the schema of the active session
+    hostBridge.send({ type: 'ready' });
   }
 
   // Schema may be pushed by the Delphi/WebView2 host
@@ -582,15 +685,19 @@
       if (!message || !message.type) return;
       if (message.type === 'schema') {
         setSchema(message);
-        var info = document.getElementById('connInfo');
-        if (info) info.textContent = (message.database || '') + ' (' + message.tables.length + ' tables)';
       }
     });
   }
 
   window.VQB = {
     setSchema: setSchema,
-    setDialect: function (value) { dialect = value; },
+    receiveSchema: setSchema,
+    setDialect: function (value) {
+      dialect = value;
+      var select = document.getElementById('dialect');
+      if (select && select.value !== value) select.value = value;
+      generate();
+    },
     getSQL: function () { return workspace ? sqlFromWorkspace(workspace) : ''; },
     generate: function () { return generate(); },
     loadExample: function () { if (workspace) { loadExample(workspace); generate(); } },

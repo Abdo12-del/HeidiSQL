@@ -32,6 +32,7 @@ uses
   data_sorting in '..\..\source\data_sorting.pas' {frmDataSorting},
   createdatabase in '..\..\source\createdatabase.pas' {CreateDatabaseForm},
   visualquerybuilder in '..\..\source\visualquerybuilder.pas' {frmVisualQueryBuilder},
+  blocklyhost in '..\..\source\blocklyhost.pas' {frmBlocklyQueryBuilder},
   updatecheck in '..\..\source\updatecheck.pas' {frmUpdateCheck},
   editvar in '..\..\source\editvar.pas' {frmEditVariable},
   view in '..\..\source\view.pas' {frmView},
