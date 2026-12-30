@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HeidiSQL - Block query builder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>Block query builder</span>
+        <small id="connInfo">demo schema - sakila</small>
+      </div>
+      <div class="actions">
+        <label class="field">
+          <span>Engine</span>
+          <select id="dialect">
+            <option value="mysql">MySQL / MariaDB</option>
+            <option value="postgres">PostgreSQL</option>
+            <option value="mssql">MS SQL</option>
+            <option value="sqlite">SQLite</option>
+            <option value="firebird">Firebird / Interbase</option>
+          </select>
+        </label>
+        <button id="btnExample" type="button">Example</button>
+        <button id="btnCopy" type="button">Copy SQL</button>
+        <button id="btnRun" type="button" class="primary">Run query</button>
+      </div>
+    </header>
+
+    <main>
+      <div id="blocklyDiv"></div>
+      <section class="sqlPanel">
+        <div class="panelHead">
+          <span>Generated SQL</span>
+          <span id="status">ready</span>
+        </div>
+        <pre id="sql" spellcheck="false"></pre>
+      </section>
+    </main>
+  </div>
+
+  <script src="vendor/blockly_compressed.js"></script>
+  <script src="vendor/msg/en.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
